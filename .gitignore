@@ -1,0 +1,20 @@
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+
+# OS files
+Thumbs.db
+Desktop.ini
+
+# Project outputs
+scenario*.json
+*.log
+
+

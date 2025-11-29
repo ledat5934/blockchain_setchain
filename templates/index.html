@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Setchain Demo UI</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 32px; background: #f4f6fb; }
+        h1 { margin-bottom: 0.2em; }
+        form { background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+        label { font-weight: 600; display: block; margin-bottom: 4px; }
+        input[type="number"], input[type="text"] { width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #ccd3e0; }
+        .models { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+        .models label { font-weight: 500; }
+        button { padding: 10px 18px; background: #1f78ff; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #1559b2; }
+        .output { margin-top: 24px; background: #fff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); padding: 16px; }
+        pre { white-space: pre-wrap; background: #111; color: #0f0; padding: 16px; border-radius: 6px; overflow-x: auto; }
+        .errors { color: #c62828; margin-top: 12px; }
+        .command { font-family: monospace; background: #e8ecf8; padding: 8px; border-radius: 4px; word-break: break-all; }
+        .model-card { border: 1px solid #dde3f3; border-radius: 8px; padding: 16px; margin-top: 16px; }
+        .baseline-card { border-left: 4px solid #1f78ff; }
+        .setchain-card { border-left: 4px solid #2ca58d; }
+        .metrics { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+        .metric { background: #f1f4ff; border-radius: 6px; padding: 8px 12px; }
+        .player { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+        .player button { padding: 8px 14px; border-radius: 6px; }
+        .timeline { margin-top: 12px; border-top: 1px dashed #cbd2e9; padding-top: 12px; }
+        .event-info { margin-bottom: 8px; font-weight: 600; }
+        .event-header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
+        .event-header strong { min-width: 120px; }
+        .nodes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+        .node { display: inline-flex; justify-content: center; align-items: center; border-radius: 50%; width: 46px; height: 46px; font-size: 0.95rem; color: #fff; font-weight: 600; }
+        .baseline-nodes .node { border: 2px solid #0f5ac3; width: 48px; height: 48px; }
+        .setchain-nodes .node { border-radius: 8px; width: 40px; height: 40px; }
+        .state-proposer { background: #d7263d; }
+        .state-receiving { background: #ef6f6c; }
+        .state-prevote { background: #1f78ff; }
+        .state-precommit { background: #0f5ac3; }
+        .state-locked { background: #7950f2; }
+        .state-applying { background: #2ca58d; }
+        .state-committed { background: #228b22; }
+        .state-idle { background: #95a5a6; }
+        .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+        .legend-item { display: flex; align-items: center; gap: 6px; }
+        .legend-swatch { width: 18px; height: 18px; border-radius: 50%; }
+        details { margin-top: 12px; }
+    </style>
+</head>
+<body>
+    <h1>Setchain Simulation UI</h1>
+    <p>Điền các tham số, chọn mô hình và nhấn <strong>Mô phỏng</strong> để xem log + thống kê.</p>
+
+    <form method="post" action="{{ url_for('simulate') }}">
+        <div class="grid">
+            {% for key, label, _, default in fields %}
+            <div>
+                <label for="{{ key }}">{{ label }}</label>
+                <input
+                    type="number"
+                    step="any"
+                    name="{{ key }}"
+                    id="{{ key }}"
+                    value="{{ form_values.get(key, default) }}"
+                >
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="models">
+            <strong>Mô hình:</strong>
+            {% for value, label in models %}
+                <label>
+                    <input type="checkbox" name="models" value="{{ value }}"
+                        {% if value in selected_models %}checked{% endif %}>
+                    {{ label }}
+                </label>
+            {% endfor %}
+        </div>
+
+        <div style="margin-top: 12px;">
+            <label>
+                <input type="checkbox" name="verbose" {% if verbose %}checked{% endif %}>
+                Bật log chi tiết (--verbose)
+            </label>
+        </div>
+
+        <div style="margin-top: 16px;">
+            <button type="submit">Mô phỏng</button>
+        </div>
+
+        {% if errors %}
+            <div class="errors">
+                <strong>Cảnh báo:</strong>
+                <ul>
+                    {% for message in errors.values() %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+    </form>
+
+    {% if command %}
+    <div class="output">
+        <p><strong>Lệnh đã chạy:</strong></p>
+        <div class="command">{{ command }}</div>
+    </div>
+    {% endif %}
+
+    {% if simulation %}
+    <div class="output">
+        <h2>Kết quả mô phỏng</h2>
+        <p>Best model: <strong>{{ simulation.best_model }}</strong></p>
+        <div class="legend">
+            <div class="legend-item"><span class="legend-swatch state-proposer"></span>Proposal</div>
+            <div class="legend-item"><span class="legend-swatch state-prevote"></span>Prevote</div>
+            <div class="legend-item"><span class="legend-swatch state-precommit"></span>Precommit</div>
+            <div class="legend-item"><span class="legend-swatch state-locked"></span>Commit wait</div>
+            <div class="legend-item"><span class="legend-swatch state-applying"></span>Execute</div>
+            <div class="legend-item"><span class="legend-swatch state-committed"></span>Committed</div>
+        </div>
+
+        <div id="baselineSection" class="model-card baseline-card">
+            <h3>Baseline block view</h3>
+            <div id="baselineMetrics" class="metrics"></div>
+            <div class="player">
+                <button type="button" id="baselinePrev">← Trạng thái trước</button>
+                <button type="button" id="baselineNext">Trạng thái tiếp theo →</button>
+                <label>Event <span id="baselineEventIndex">0</span>/<span id="baselineEventTotal">0</span></label>
+                <input type="range" id="baselineSlider" min="0" max="0" value="0" step="1" style="flex: 1;">
+            </div>
+            <div class="timeline">
+                <div class="event-info" id="baselineEventInfo">Chưa có dữ liệu.</div>
+                <div id="baselineNodes" class="nodes baseline-nodes"></div>
+            </div>
+        </div>
+
+        <div id="setchainSection" class="model-card setchain-card">
+            <h3>
+                Setchain epoch view:
+                <select id="setchainSelect"></select>
+            </h3>
+            <div id="setchainMetrics" class="metrics"></div>
+            <div class="player">
+                <button type="button" id="setchainPrev">← Epoch trước</button>
+                <button type="button" id="setchainNext">Epoch tiếp theo →</button>
+                <label>Epoch <span id="setchainEventIndex">0</span>/<span id="setchainEventTotal">0</span></label>
+                <input type="range" id="setchainSlider" min="0" max="0" value="0" step="1" style="flex: 1;">
+            </div>
+            <div class="timeline">
+                <div class="event-info" id="setchainEventInfo">Chưa có dữ liệu.</div>
+                <div id="setchainNodes" class="nodes setchain-nodes"></div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if raw_output and (errors.command or errors.json) %}
+    <div class="output">
+        <details open>
+            <summary>Raw output</summary>
+            <pre>{{ raw_output }}</pre>
+        </details>
+    </div>
+    {% endif %}
+
+    <script>
+        const simulation = {{ simulation|tojson if simulation else 'null' }};
+        const stateClassMap = {
+            proposer: "state-proposer",
+            receiving: "state-receiving",
+            prevote: "state-prevote",
+            precommit: "state-precommit",
+            locked: "state-locked",
+            applying: "state-applying",
+            committed: "state-committed",
+            idle: "state-idle"
+        };
+
+        let baselineResult = null;
+        let currentBaselineIndex = 0;
+        let setchainResults = [];
+        let currentSetchainIndex = 0;
+        let currentSetchainEventIndex = 0;
+
+        function renderMetrics(container, metrics) {
+            if (!container || !metrics) return;
+            const entries = [
+                ["Throughput", `${metrics.throughput.toFixed(2)} tx/s`],
+                ["Avg latency", `${metrics.avg_latency.toFixed(3)} s`],
+                ["P95 latency", `${metrics.p95_latency.toFixed(3)} s`],
+                ["Total time", `${metrics.total_time.toFixed(2)} s`],
+                ["Batches", metrics.batches],
+            ];
+            container.innerHTML = "";
+            entries.forEach(([label, value]) => {
+                const div = document.createElement("div");
+                div.className = "metric";
+                div.innerHTML = `<strong>${label}:</strong> ${value}`;
+                container.appendChild(div);
+            });
+        }
+
+        function renderNodes(container, nodes) {
+            if (!container) return;
+            container.innerHTML = "";
+            if (!nodes || !nodes.length) {
+                container.textContent = "Không có dữ liệu node.";
+                return;
+            }
+            nodes.forEach((node) => {
+                const span = document.createElement("span");
+                span.className = `node ${stateClassMap[node.state] || "state-idle"}`;
+                span.textContent = node.id;
+                container.appendChild(span);
+            });
+        }
+
+        function initBaseline() {
+            const section = document.getElementById("baselineSection");
+            if (!simulation) {
+                section.style.display = "none";
+                return;
+            }
+            baselineResult = simulation.results.find((r) => r.view === "block") || null;
+            if (!baselineResult) {
+                section.style.display = "none";
+                return;
+            }
+            currentBaselineIndex = 0;
+            renderMetrics(document.getElementById("baselineMetrics"), baselineResult.metrics);
+            const slider = document.getElementById("baselineSlider");
+            const prevBtn = document.getElementById("baselinePrev");
+            const nextBtn = document.getElementById("baselineNext");
+            slider.max = Math.max(baselineResult.display_events.length - 1, 0);
+            slider.value = 0;
+            slider.oninput = () => updateBaselineEvent(parseInt(slider.value, 10));
+            prevBtn.addEventListener("click", () => {
+                updateBaselineEvent(currentBaselineIndex - 1);
+            });
+            nextBtn.addEventListener("click", () => {
+                updateBaselineEvent(currentBaselineIndex + 1);
+            });
+            updateBaselineEvent(0);
+        }
+
+        function updateBaselineEvent(eventIndex) {
+            const events = baselineResult.display_events;
+            const slider = document.getElementById("baselineSlider");
+            const info = document.getElementById("baselineEventInfo");
+            const nodes = document.getElementById("baselineNodes");
+            const indexSpan = document.getElementById("baselineEventIndex");
+            const totalSpan = document.getElementById("baselineEventTotal");
+            if (!events.length) {
+                info.textContent = "Không có sự kiện cho baseline.";
+                nodes.innerHTML = "";
+                indexSpan.textContent = "0";
+                totalSpan.textContent = "0";
+                return;
+            }
+            const maxIndex = events.length - 1;
+            slider.max = maxIndex;
+            const currentIndex = Math.max(0, Math.min(eventIndex, maxIndex));
+            currentBaselineIndex = currentIndex;
+            slider.value = currentIndex;
+            const event = events[currentIndex];
+            indexSpan.textContent = currentIndex;
+            totalSpan.textContent = maxIndex;
+            info.textContent = `${event.phase} | Block #${event.batch_id} | t = ${event.time.toFixed(2)}s | Δ = ${event.duration.toFixed(2)}s | ${event.description}`;
+            renderNodes(nodes, event.nodes);
+        }
+
+        function initSetchain() {
+            const section = document.getElementById("setchainSection");
+            if (!simulation) {
+                section.style.display = "none";
+                return;
+            }
+            setchainResults = simulation.results.filter((r) => r.view === "epoch");
+            if (!setchainResults.length) {
+                section.style.display = "none";
+                return;
+            }
+            const select = document.getElementById("setchainSelect");
+            select.innerHTML = "";
+            setchainResults.forEach((result, idx) => {
+                const option = document.createElement("option");
+                option.value = idx;
+                option.textContent = result.model_name;
+                select.appendChild(option);
+            });
+            select.addEventListener("change", () => loadSetchainModel(parseInt(select.value, 10)));
+            const prevBtn = document.getElementById("setchainPrev");
+            const nextBtn = document.getElementById("setchainNext");
+            const slider = document.getElementById("setchainSlider");
+            prevBtn.addEventListener("click", () => {
+                updateSetchainEvent(currentSetchainEventIndex - 1);
+            });
+            nextBtn.addEventListener("click", () => {
+                updateSetchainEvent(currentSetchainEventIndex + 1);
+            });
+            slider.oninput = () => updateSetchainEvent(parseInt(slider.value, 10));
+            loadSetchainModel(0);
+        }
+
+        function loadSetchainModel(index) {
+            currentSetchainIndex = index;
+            currentSetchainEventIndex = 0;
+            const result = setchainResults[index];
+            renderMetrics(document.getElementById("setchainMetrics"), result.metrics);
+            const slider = document.getElementById("setchainSlider");
+            slider.max = Math.max(result.display_events.length - 1, 0);
+            slider.value = 0;
+            document.getElementById("setchainEventTotal").textContent = slider.max;
+            updateSetchainEvent(0);
+        }
+
+        function updateSetchainEvent(eventIndex) {
+            const result = setchainResults[currentSetchainIndex];
+            const events = result.display_events;
+            const slider = document.getElementById("setchainSlider");
+            const info = document.getElementById("setchainEventInfo");
+            const nodes = document.getElementById("setchainNodes");
+            const indexSpan = document.getElementById("setchainEventIndex");
+            if (!events.length) {
+                info.textContent = "Không có epoch nào.";
+                nodes.innerHTML = "";
+                indexSpan.textContent = "0";
+                return;
+            }
+            const maxIndex = events.length - 1;
+            slider.max = maxIndex;
+            const currentIndex = Math.max(0, Math.min(eventIndex, maxIndex));
+            currentSetchainEventIndex = currentIndex;
+            slider.value = currentIndex;
+            const event = events[currentIndex];
+            indexSpan.textContent = currentIndex;
+            document.getElementById("setchainEventTotal").textContent = maxIndex;
+            const txInfo = event.meta && event.meta.tx_count ? ` | ${event.meta.tx_count} tx` : "";
+            info.textContent = `${result.batch_label} #${event.batch_id} | ${event.phase}${txInfo} | t = ${event.time.toFixed(2)}s | Δ = ${event.duration.toFixed(2)}s | ${event.description}`;
+            renderNodes(nodes, event.nodes);
+        }
+
+        function initUI() {
+            initBaseline();
+            initSetchain();
+        }
+
+        if (simulation) {
+            document.addEventListener("DOMContentLoaded", initUI);
+        } else {
+            document.getElementById("baselineSection")?.style?.setProperty("display", "none");
+            document.getElementById("setchainSection")?.style?.setProperty("display", "none");
+        }
+    </script>
+</body>
+</html>
